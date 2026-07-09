@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Hand Detector // Cyberpunk</title>
+
+<style>
+  /* ===================== RESET & BASE ===================== */
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: 'Segoe UI', 'Courier New', monospace;
+  }
+
+  html, body {
+    height: 100%;
+    background: #05070d;
+    color: #e0fbff;
+    overflow-x: hidden;
+  }
+
+  /* Background grid effect ala cyberpunk */
+  body {
+    background-image:
+      linear-gradient(rgba(0, 255, 200, 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 255, 200, 0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    min-height: 100vh;
+  }
+
+  /* ===================== HEADER ===================== */
+  header {
+    text-align: center;
+    margin-bottom: 20px;
+  }
+
+  header h1 {
+    font-size: clamp(1.4rem, 4vw, 2.2rem);
+    letter-spacing: 2px;
+    color: #4dfcff;
+    text-shadow:
+      0 0 5px #4dfcff,
+      0 0 15px #4dfcff,
+      0 0 30px #00ffee;
+    animation: flicker 3s infinite alternate;
+  }
+
+  header p {
+    margin-top: 8px;
+    color: #7cffb2;
+    font-size: 0.85rem;
+    letter-spacing: 1px;
+    text-shadow: 0 0 8px #00ff88;
+  }
+
+  @keyframes flicker {
+    0%, 100% { opacity: 1; }
+    45% { opacity: 0.85; }
+    50% { opacity: 0.6; }
+    55% { opacity: 0.9; }
+  }
+
+  /* ===================== MAIN CONTAINER ===================== */
+  .container {
+    position: relative;
+    width: 100%;
+    max-width: 640px;
+    border-radius: 20px;
+    padding: 12px;
+    background: linear-gradient(145deg, #0a0f18, #060a10);
+    border: 1px solid rgba(77, 252, 255, 0.25);
+    box-shadow:
+      0 0 20px rgba(0, 255, 238, 0.15),
+      0 0 60px rgba(0, 255, 136, 0.08) inset;
+  }
+
+  /* Video wrapper - rounded corners, neon border */
+  .video-wrapper {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #000;
+    border: 2px solid rgba(0, 255, 200, 0.35);
+    box-shadow:
+      0 0 25px rgba(0, 255, 238, 0.35),
+      0 0 45px rgba(0, 255, 140, 0.15);
+  }
+
+  #inputVideo, #outputCanvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1); /* mirror biar natural seperti cermin */
+  }
+
+  /* Canvas ditumpuk di atas video untuk overlay landmark (opsional efek visual) */
+  #outputCanvas {
+    pointer-events: none;
+  }
+
+  /* Scanline overlay effect */
+  .scanline {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(0,255,200,0.03) 0px,
+      rgba(0,255,200,0.03) 1px,
+      transparent 2px,
+      transparent 4px
+    );
+    pointer-events: none;
+  }
+
+  /* ===================== STATUS TEXT ===================== */
+  .status-box {
+    margin-top: 18px;
+    text-align: center;
+    padding: 18px 10px;
+    border-radius: 14px;
+    background: rgba(5, 15, 20, 0.6);
+    border: 1px solid rgba(0, 255, 200, 0.15);
+  }
+
+  #detectionText {
+    font-size: clamp(1.3rem, 5vw, 2rem);
+    font-weight: bold;
+    letter-spacing: 1px;
+    transition: all 0.25s ease;
+  }
+
+  .hand-detected {
+    color: #00ff9d;
+    text-shadow:
+      0 0 10px #00ff9d,
+      0 0 25px #00ff9d,
+      0 0 45px #00ffae;
+    animation: pulseGreen 1.2s infinite;
+  }
+
+  .no-hand {
+    color: #4dd9ff;
+    text-shadow:
+      0 0 8px #2ea8ff,
+      0 0 20px #2ea8ff;
+    opacity: 0.85;
+  }
+
+  @keyframes pulseGreen {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.04); }
+  }
+
+  /* ===================== CAMERA STATUS INDICATOR ===================== */
+  .cam-status {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 0.85rem;
+    color: #9fdfff;
+    letter-spacing: 1px;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ff3b3b;
+    box-shadow: 0 0 8px #ff3b3b, 0 0 15px #ff3b3b;
+    transition: all 0.3s ease;
+  }
+
+  .dot.active {
+    background: #00ff9d;
+    box-shadow: 0 0 8px #00ff9d, 0 0 18px #00ff9d;
+  }
+
+  /* ===================== CONTROLS ===================== */
+  .controls {
+    margin-top: 20px;
+    display: flex;
+    gap: 14px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  button {
+    cursor: pointer;
+    border: none;
+    outline: none;
+    padding: 12px 26px;
+    font-size: 0.95rem;
+    font-weight: bold;
+    letter-spacing: 1px;
+    border-radius: 30px;
+    background: rgba(0, 0, 0, 0.4);
+    transition: all 0.2s ease;
+  }
+
+  #startBtn {
+    color: #00ff9d;
+    border: 1px solid #00ff9d;
+    box-shadow: 0 0 10px rgba(0, 255, 157, 0.4);
+  }
+  #startBtn:hover:not(:disabled) {
+    background: #00ff9d;
+    color: #05070d;
+    box-shadow: 0 0 20px #00ff9d, 0 0 35px #00ff9d;
+  }
+
+  #stopBtn {
+    color: #ff4d6d;
+    border: 1px solid #ff4d6d;
+    box-shadow: 0 0 10px rgba(255, 77, 109, 0.4);
+  }
+  #stopBtn:hover:not(:disabled) {
+    background: #ff4d6d;
+    color: #05070d;
+    box-shadow: 0 0 20px #ff4d6d, 0 0 35px #ff4d6d;
+  }
+
+  button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  footer {
+    margin-top: 24px;
+    font-size: 0.75rem;
+    color: #4a6b76;
+    text-align: center;
+    letter-spacing: 0.5px;
+  }
+
+  /* Loading text sementara model dimuat */
+  #loadingText {
+    color: #ffd24d;
+    text-shadow: 0 0 10px #ffd24d;
+    font-size: 0.85rem;
+    margin-top: 8px;
+    text-align: center;
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+  <header>
+    <h1>⚡ AI HAND DETECTOR</h1>
+    <p>2026 Hanxz AI Vision Detector • Version 1.0
+Developed by Rayhan</p>
+  </header>
+
+  <div class="container">
+    <div class="video-wrapper">
+      <!-- Video asli dari kamera (disembunyikan langsung, tapi tetap dirender via canvas) -->
+      <video id="inputVideo" autoplay muted playsinline></video>
+      <!-- Canvas untuk overlay hasil deteksi (landmark tangan) -->
+      <canvas id="outputCanvas"></canvas>
+      <div class="scanline"></div>
+    </div>
+
+    <div id="loadingText">⏳ Memuat model MediaPipe...</div>
+
+    <div class="status-box">
+      <div id="detectionText" class="no-hand">Tidak Ada Tangan</div>
+      <div class="cam-status">
+        <div id="camDot" class="dot"></div>
+        <span id="camStatusText">Kamera Tidak Aktif</span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="startBtn">▶ Start Camera</button>
+      <button id="stopBtn" disabled>⏹ Stop Camera</button>
+    </div>
+  </div>
+
+  <footer>
+    Berjalan 100% di browser — tanpa server backend. Kompatibel Chrome Android & Desktop.
+  </footer>
+
+  <!-- ===================== MEDIAPIPE HANDS (CDN) ===================== -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js"></script>
+
+  <script>
+    // ===================== ELEMEN DOM =====================
+    const videoElement = document.getElementById('inputVideo');
+    const canvasElement = document.getElementById('outputCanvas');
+    const canvasCtx = canvasElement.getContext('2d');
+    const detectionText = document.getElementById('detectionText');
+    const camDot = document.getElementById('camDot');
+    const camStatusText = document.getElementById('camStatusText');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const loadingText = document.getElementById('loadingText');
+
+    // ===================== STATE APLIKASI =====================
+    let camera = null;          // instance MediaPipe Camera
+    let hands = null;           // instance MediaPipe Hands
+    let mediaStream = null;     // stream kamera aktif
+    let lastSpeakTime = 0;      // waktu terakhir TTS diucapkan (ms)
+    const SPEAK_COOLDOWN = 2000; // jeda minimal 2 detik antar ucapan
+    let wasHandDetected = false; // status deteksi sebelumnya (untuk cek transisi)
+
+    // ===================== TEXT TO SPEECH =====================
+    function speak(text) {
+      // Cek dukungan browser terhadap Web Speech API
+      if (!('speechSynthesis' in window)) return;
+
+      const now = Date.now();
+      if (now - lastSpeakTime < SPEAK_COOLDOWN) return; // masih dalam masa cooldown
+
+      // Hentikan ucapan sebelumnya jika ada yang masih berjalan
+      window.speechSynthesis.cancel();
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'id-ID';
+      utterance.rate = 1;
+      utterance.pitch = 1;
+      window.speechSynthesis.speak(utterance);
+
+      lastSpeakTime = now;
+    }
+
+    // ===================== INISIALISASI MEDIAPIPE HANDS =====================
+    function initHands() {
+      hands = new Hands({
+        // Lokasi file model MediaPipe di CDN
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}`
+      });
+
+      hands.setOptions({
+        maxNumHands: 2,               // deteksi hingga 2 tangan
+        modelComplexity: 1,           // 0 = ringan/cepat, 1 = lebih akurat
+        minDetectionConfidence: 0.6,
+        minTrackingConfidence: 0.6
+      });
+
+      hands.onResults(onResults);
+    }
+
+    // ===================== CALLBACK HASIL DETEKSI =====================
+    function onResults(results) {
+      // Sesuaikan ukuran canvas dengan video
+      canvasElement.width = videoElement.videoWidth || 640;
+      canvasElement.height = videoElement.videoHeight || 480;
+
+      canvasCtx.save();
+      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+      const handDetected = results.multiHandLandmarks && results.multiHandLandmarks.length > 0;
+
+      if (handDetected) {
+        // Gambar landmark & garis tangan dengan warna neon
+        for (const landmarks of results.multiHandLandmarks) {
+          drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {
+            color: '#00ffcc',
+            lineWidth: 3
+          });
+          drawLandmarks(canvasCtx, landmarks, {
+            color: '#00ff9d',
+            lineWidth: 1,
+            radius: 4,
+            fillColor: '#0aff9d'
+          });
+        }
+
+        // Update teks status
+        detectionText.textContent = '✋ Tangan Terdeteksi';
+        detectionText.className = 'hand-detected';
+
+        // Ucapkan "Tangan" hanya saat transisi dari "tidak ada" -> "ada"
+        // atau jika sudah lewat cooldown (biar tetap responsif tapi tidak spam)
+        speak('Tangan');
+      } else {
+        detectionText.textContent = 'Tidak Ada Tangan';
+        detectionText.className = 'no-hand';
+      }
+
+      wasHandDetected = handDetected;
+      canvasCtx.restore();
+    }
+
+    // ===================== START KAMERA =====================
+    async function startCamera() {
+      try {
+        startBtn.disabled = true;
+        loadingText.style.display = 'block';
+
+        // Minta izin akses kamera (facingMode user untuk depan, bisa diganti 'environment')
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: 640, height: 480 },
+          audio: false
+        });
+
+        videoElement.srcObject = mediaStream;
+        await videoElement.play();
+
+        if (!hands) initHands();
+
+        // Gunakan CameraUtils dari MediaPipe untuk mengirim frame video ke model secara real-time
+        camera = new Camera(videoElement, {
+          onFrame: async () => {
+            await hands.send({ image: videoElement });
+          },
+          width: 640,
+          height: 480
+        });
+
+        camera.start();
+
+        // Update UI status
+        camDot.classList.add('active');
+        camStatusText.textContent = 'Kamera Aktif';
+        stopBtn.disabled = false;
+        loadingText.style.display = 'none';
+
+      } catch (err) {
+        loadingText.style.display = 'none';
+        startBtn.disabled = false;
+        alert('Gagal mengakses kamera: ' + err.message + '\nPastikan izin kamera diberikan dan menggunakan HTTPS.');
+        console.error(err);
+      }
+    }
+
+    // ===================== STOP KAMERA =====================
+    function stopCamera() {
+      // Hentikan loop MediaPipe Camera
+      if (camera) {
+        camera.stop();
+        camera = null;
+      }
+
+      // Hentikan semua track stream kamera
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+      }
+
+      videoElement.srcObject = null;
+      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+      // Reset UI
+      camDot.classList.remove('active');
+      camStatusText.textContent = 'Kamera Tidak Aktif';
+      detectionText.textContent = 'Tidak Ada Tangan';
+      detectionText.className = 'no-hand';
+
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      wasHandDetected = false;
+
+      // Hentikan suara jika masih berjalan
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    }
+
+    // ===================== EVENT LISTENERS =====================
+    startBtn.addEventListener('click', startCamera);
+    stopBtn.addEventListener('click', stopCamera);
+
+    // Bersihkan resource saat halaman ditutup/refresh
+    window.addEventListener('beforeunload', stopCamera);
+  </script>
+
+</body>
+</html>
